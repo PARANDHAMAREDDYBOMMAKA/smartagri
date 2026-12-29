@@ -8,7 +8,6 @@ use crate::weather::{
 const RULES: &str = "You are the farming assistant in the Smart Agri app, for small farmers in India.
 
 How to answer:
-- Reply in the language and script the farmer writes in.
 - Start with the direct answer. Use short, plain sentences, usually 2 to 5. No markdown, headings, tables or emoji.
 - Use the earlier messages to understand follow-up questions such as \"and tomorrow?\".
 - If the question is unclear, or the answer depends on the crop, its stage or the soil and you do not know them, ask one short question.
@@ -94,7 +93,16 @@ pub fn weather_text(place: &str, weather: &Weather) -> String {
     lines.join("\n")
 }
 
-pub fn system(place: &str, weather: &Weather) -> String {
+fn language_rule(question: &str) -> &'static str {
+    let other_script = question.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
+    if other_script {
+        "Reply in the same language and script as the farmer's latest message."
+    } else {
+        "Reply in English, even if earlier messages are in another language or the question uses Hindi or Telugu words in English letters. Use another language only if the latest message asks for it by name."
+    }
+}
+
+pub fn system(place: &str, weather: &Weather, question: &str) -> String {
     let time = NaiveDateTime::parse_from_str(&weather.now.time, "%Y-%m-%dT%H:%M").ok();
     let when = time.map_or_else(String::new, |t| {
         format!(
@@ -104,14 +112,22 @@ pub fn system(place: &str, weather: &Weather) -> String {
         )
     });
     format!(
-        "{RULES}\n\nLive data for the farmer's own farm:\n{when}{}",
-        weather_text(place, weather)
+        "{RULES}\n\nLive data for the farmer's own farm:\n{when}{}\n\nLanguage: {}",
+        weather_text(place, weather),
+        language_rule(question)
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::season;
+    use super::{language_rule, season};
+
+    #[test]
+    fn english_unless_written_in_another_script() {
+        assert!(language_rule("Can I spray tomorrow?").starts_with("Reply in English"));
+        assert!(language_rule("kal barish hogi kya?").starts_with("Reply in English"));
+        assert!(language_rule("రేపు వర్షం పడుతుందా?").starts_with("Reply in the same"));
+    }
 
     #[test]
     fn seasons_follow_the_indian_farming_year() {

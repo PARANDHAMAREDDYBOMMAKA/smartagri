@@ -135,7 +135,7 @@ impl AssistantService {
             return Err(bad("This chat is full. Start a new chat to keep asking."));
         }
         let mut messages = vec![json!({
-            "role": "system", "content": prompt::system(&place, &weather)
+            "role": "system", "content": prompt::system(&place, &weather, question)
         })];
         messages.extend(turns.iter().map(|turn| json!(turn)));
         messages.push(json!({ "role": "user", "content": question }));

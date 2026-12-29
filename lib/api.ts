@@ -1,10 +1,10 @@
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { tokenStore } from './token-store';
 
 const isWeb = Platform.OS === 'web';
-const TIMEOUT_MS = 75_000;
+const LIVE_URL = 'https://smart-agri.sunnyreddy2005sun.workers.dev';
+const TIMEOUT_MS = 95_000;
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -28,8 +28,7 @@ export class ApiError extends Error {
 function serverUrl() {
   if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
   if (isWeb) return __DEV__ ? 'http://localhost:8080' : '';
-  const computer = Constants.expoConfig?.hostUri?.split(':')[0] ?? 'localhost';
-  return `http://${computer}:8080`;
+  return LIVE_URL;
 }
 
 class ApiClient {
