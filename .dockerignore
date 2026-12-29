@@ -1,0 +1,8 @@
+.env
+.env.*
+.git
+.expo
+.claude
+node_modules
+dist
+server/target

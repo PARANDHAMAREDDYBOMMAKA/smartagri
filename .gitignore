@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.expo/
+dist/
+.wrangler/
+.dev.vars
+expo-env.d.ts
+*.tsbuildinfo
+/ios
+/android
+server/target/
+.claude/
+.DS_Store
+*.log
