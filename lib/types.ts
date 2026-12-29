@@ -42,6 +42,8 @@ export type Weather = {
   }[];
 };
 
+export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+
 export type FarmAlert = {
   id: string;
   kind: string;

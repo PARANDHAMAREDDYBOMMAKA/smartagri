@@ -17,6 +17,11 @@ pub struct Email {
     pub from: String,
 }
 
+pub struct Model {
+    pub url: String,
+    pub secret: String,
+}
+
 pub struct Config {
     pub database_url: String,
     pub production: bool,
@@ -27,6 +32,7 @@ pub struct Config {
     pub redis: Option<Redis>,
     pub qstash: Option<QStash>,
     pub email: Option<Email>,
+    pub model: Option<Model>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -78,6 +84,15 @@ impl Config {
         };
 
         let edge_secret = var("EDGE_SECRET");
+        let model_url =
+            var("AI_URL").or_else(|| web_origin.as_ref().map(|origin| format!("{origin}/ai")));
+        let model = match (model_url, &edge_secret) {
+            (Some(url), Some(secret)) => Some(Model {
+                url,
+                secret: secret.clone(),
+            }),
+            _ => None,
+        };
         if production {
             let mut missing = vec![];
             if edge_secret.is_none() {
@@ -123,6 +138,7 @@ impl Config {
             redis,
             qstash,
             email,
+            model,
         })
     }
 }

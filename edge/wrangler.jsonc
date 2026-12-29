@@ -7,10 +7,12 @@
   "assets": {
     "directory": "../dist",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/ai"]
   },
+  "ai": { "binding": "AI" },
   "vars": {
-    "API_ORIGIN": "https://smart-agri.onrender.com"
+    "API_ORIGIN": "https://smart-agri-jo4r.onrender.com",
+    "AI_MODEL": "@cf/openai/gpt-oss-120b"
   },
   "observability": { "enabled": true }
 }

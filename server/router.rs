@@ -16,7 +16,8 @@ use tower_http::{
 };
 
 use crate::{
-    AppState, alerts, auth, config::Config, error::AppError, locations, settings, weather,
+    AppState, alerts, assistant, auth, config::Config, error::AppError, locations, settings,
+    weather,
 };
 
 const SECURITY_HEADERS: [(&str, &str); 6] = [
@@ -50,6 +51,12 @@ fn api() -> Router<AppState> {
         .route("/weather", get(weather::get))
         .route("/alerts", get(alerts::list))
         .route("/alerts/check", post(alerts::check_now))
+        .route(
+            "/assistant/messages",
+            get(assistant::list)
+                .post(assistant::ask)
+                .delete(assistant::clear),
+        )
         .route("/jobs/check", post(alerts::check_job))
         .route("/jobs/deliver", post(alerts::deliver_job))
         .fallback(|| async { AppError::User(StatusCode::NOT_FOUND, "Not found.") })
@@ -87,7 +94,7 @@ pub fn build(state: AppState) -> Router {
         .layer(RequestBodyLimitLayer::new(32 * 1024))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::GATEWAY_TIMEOUT,
-            Duration::from_secs(60),
+            Duration::from_secs(90),
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)

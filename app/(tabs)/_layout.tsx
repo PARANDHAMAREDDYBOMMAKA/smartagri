@@ -18,6 +18,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         animation: 'fade',
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: color.leaf,
         tabBarInactiveTintColor: color.muted,
         tabBarLabelStyle: { fontFamily: font.semibold, fontSize: 12, lineHeight: 21 },
@@ -34,6 +35,10 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{ title: 'My farm', tabBarIcon: icon('sprout-outline', 'sprout') }}
+      />
+      <Tabs.Screen
+        name="assistant"
+        options={{ title: 'Ask', tabBarIcon: icon('message-question-outline', 'message-question') }}
       />
       <Tabs.Screen name="alerts" options={{ title: 'Alerts', tabBarIcon: icon('bell-outline', 'bell') }} />
       <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: icon('cog-outline', 'cog') }} />

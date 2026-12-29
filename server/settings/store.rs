@@ -13,9 +13,9 @@ impl SettingsStore {
         Self { db }
     }
 
-    pub async fn farm_location(&self, user_id: Uuid) -> Result<Option<(f64, f64)>> {
+    pub async fn farm(&self, user_id: Uuid) -> Result<Option<(String, f64, f64)>> {
         Ok(
-            sqlx::query_as("SELECT latitude, longitude FROM farms WHERE user_id = $1")
+            sqlx::query_as("SELECT place, latitude, longitude FROM farms WHERE user_id = $1")
                 .bind(user_id)
                 .fetch_optional(&self.db)
                 .await?,

@@ -76,6 +76,32 @@ pub fn work_for(
     }
 }
 
+pub fn clock(hour: u32) -> String {
+    let half = if hour % 24 < 12 { "am" } else { "pm" };
+    match hour % 12 {
+        0 => format!("12 {half}"),
+        h => format!("{h} {half}"),
+    }
+}
+
+pub fn work_text(work: &Work) -> String {
+    let spray: String = work.spray.as_ref().map_or_else(
+        || "There is no good time to spray.".into(),
+        |w| format!("Best time to spray: {} to {}.", clock(w.from), clock(w.to)),
+    );
+    let water = match work.water {
+        Water::Skip => "Skip watering, as rain is likely.",
+        Water::Early => "Water early in the morning or in the evening.",
+        Water::Normal => "Water as usual.",
+    };
+    let harvest = if work.harvest {
+        "It is dry enough to harvest."
+    } else {
+        "Keep harvested crops covered."
+    };
+    [spray.as_str(), water, harvest].join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +171,18 @@ mod tests {
         assert!(work(30.0, 0.0, 10.0).harvest);
         assert!(!work(30.0, 0.0, 50.0).harvest);
         assert!(!work(30.0, 3.0, 10.0).harvest);
+    }
+
+    #[test]
+    fn work_is_described_in_plain_words() {
+        let work = Work {
+            spray: Some(Window { from: 10, to: 12 }),
+            water: Water::Skip,
+            harvest: false,
+        };
+        assert_eq!(
+            work_text(&work),
+            "Best time to spray: 10 am to 12 pm.\nSkip watering, as rain is likely.\nKeep harvested crops covered."
+        );
     }
 }

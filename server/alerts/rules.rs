@@ -1,6 +1,9 @@
 use chrono::{NaiveDate, NaiveDateTime, Timelike};
 
-use crate::weather::model::{Day, Water, Weather, Work};
+use crate::weather::{
+    model::{Day, Weather},
+    work::work_text,
+};
 
 const RAIN_MM: f64 = 10.0;
 const RAIN_CHANCE: f64 = 60.0;
@@ -41,32 +44,6 @@ pub fn alerts_for(weather: &Weather) -> Vec<Alert> {
         })
         .flatten()
         .collect()
-}
-
-fn clock(hour: u32) -> String {
-    let half = if hour % 24 < 12 { "am" } else { "pm" };
-    match hour % 12 {
-        0 => format!("12 {half}"),
-        h => format!("{h} {half}"),
-    }
-}
-
-fn work_text(work: &Work) -> String {
-    let spray: String = work.spray.as_ref().map_or_else(
-        || "There is no good time to spray.".into(),
-        |w| format!("Best time to spray: {} to {}.", clock(w.from), clock(w.to)),
-    );
-    let water = match work.water {
-        Water::Skip => "Skip watering, as rain is likely.",
-        Water::Early => "Water early in the morning or in the evening.",
-        Water::Normal => "Water as usual.",
-    };
-    let harvest = if work.harvest {
-        "It is dry enough to harvest."
-    } else {
-        "Keep harvested crops covered."
-    };
-    [spray.as_str(), water, harvest].join("\n")
 }
 
 pub fn daily_summary(weather: &Weather, place: &str) -> Option<Alert> {
@@ -191,7 +168,7 @@ fn cold(day: &Day, when: &str) -> Option<Alert> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::weather::model::{Now, Window};
+    use crate::weather::model::Now;
 
     fn weather(time: &str, days: Vec<Day>) -> Weather {
         Weather {
@@ -278,19 +255,6 @@ mod tests {
                 "Extreme heat on Wednesday",
                 "Extreme heat on Thursday",
             ]
-        );
-    }
-
-    #[test]
-    fn work_is_described_in_plain_words() {
-        let work = Work {
-            spray: Some(Window { from: 10, to: 12 }),
-            water: Water::Skip,
-            harvest: false,
-        };
-        assert_eq!(
-            work_text(&work),
-            "Best time to spray: 10 am to 12 pm.\nSkip watering, as rain is likely.\nKeep harvested crops covered."
         );
     }
 

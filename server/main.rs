@@ -1,4 +1,5 @@
 mod alerts;
+mod assistant;
 mod auth;
 mod config;
 mod emails;
@@ -19,6 +20,7 @@ use sqlx::{
 };
 
 use alerts::AlertService;
+use assistant::AssistantService;
 use auth::{codes::CodeStore, session::SessionStore, users::UserStore};
 use config::Config;
 use locations::PlaceService;
@@ -35,9 +37,10 @@ pub struct App {
     pub codes: CodeStore,
     pub sessions: SessionStore,
     pub settings: SettingsStore,
-    pub places: PlaceService,
+    pub places: Arc<PlaceService>,
     pub weather: Arc<WeatherService>,
     pub alerts: Arc<AlertService>,
+    pub assistant: AssistantService,
     pub email: Arc<EmailSender>,
     pub whatsapp: Arc<WhatsAppSender>,
 }
@@ -56,12 +59,20 @@ impl App {
                 http: http.clone(),
             })
         });
+        let places = Arc::new(PlaceService::new(http.clone(), redis.clone()));
         Self {
             users: UserStore::new(db.clone()),
             codes: CodeStore::new(db.clone()),
             sessions: SessionStore::new(db.clone()),
             settings: SettingsStore::new(db.clone()),
-            places: PlaceService::new(http, redis.clone()),
+            assistant: AssistantService::new(
+                db.clone(),
+                http,
+                config.model.take(),
+                weather.clone(),
+                places.clone(),
+            ),
+            places,
             alerts: Arc::new(AlertService::new(
                 db,
                 weather.clone(),
@@ -85,7 +96,10 @@ async fn connect(url: &str) -> Result<PgPool, Box<dyn std::error::Error>> {
             &url.replacen("-pooler.", ".", 1),
         )?)
         .await?;
-    sqlx::migrate!("./migrations").run(&direct).await?;
+    sqlx::migrate!("./migrations")
+        .set_ignore_missing(true)
+        .run(&direct)
+        .await?;
     direct.close().await;
     Ok(PgPoolOptions::new()
         .max_connections(8)

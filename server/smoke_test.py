@@ -1,4 +1,4 @@
-import json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
+import http.server, json, os, re, subprocess, sys, threading, time, urllib.error, urllib.request
 
 PORT = os.environ.get("SMOKE_PORT", "8099")
 BASE = f"http://localhost:{PORT}/api"
@@ -8,6 +8,30 @@ if "neon.tech" in os.environ["DATABASE_URL"]:
 
 blank = ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "QSTASH_TOKEN", "BREVO_API_KEY", "EMAIL_FROM", "APP_ENV", "WEB_ORIGIN"]
 env = {**os.environ, **{k: "" for k in blank}, "PORT": PORT}
+asked = []
+
+
+class FakeModel(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        asked.append({"secret": self.headers.get("x-edge-secret"), **body})
+        last = body["messages"][-1]
+        if last["role"] == "user" and "Vijayawada" in last["content"]:
+            message = {"content": None, "tool_calls": [{"id": "1", "type": "function", "function": {"name": "weather_at", "arguments": '{"place": "Vijayawada"}'}}]}
+        else:
+            message = {"content": f"**Answer** {len(asked)}"}
+        reply = json.dumps({"choices": [{"message": message}]}).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(reply)
+
+    def log_message(self, *_):
+        pass
+
+
+model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+threading.Thread(target=model.serve_forever, daemon=True).start()
+env |= {"AI_URL": f"http://127.0.0.1:{model.server_port}/ai", "EDGE_SECRET": "smoke"}
 server = subprocess.Popen(["target/debug/smart-agri-server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 log = []
 threading.Thread(target=lambda: [log.append(l) for l in server.stdout], daemon=True).start()
@@ -97,6 +121,21 @@ try:
         s, place, _ = call("GET", "/locations/reverse?latitude=16.30&longitude=80.44", token=token)
         check(f"name a GPS point: {place}", s == 200)
         check("alert check runs", call("POST", "/alerts/check", token=token)[0] == 200)
+        ask = lambda text: call("POST", "/assistant/messages", {"text": text}, token)
+        check("chat needs sign-in", call("GET", "/assistant/messages")[0] == 401)
+        check("chat starts empty", call("GET", "/assistant/messages", token=token)[1] == [])
+        check("empty question refused", ask("  ")[0] == 400 and ask("x" * 501)[0] == 400)
+        s, first_answer, _ = ask("Will it rain?")
+        check("assistant answers in plain text", s == 200 and first_answer == {"role": "assistant", "content": "Answer 1"})
+        system = asked[0]["messages"][0]["content"]
+        check("it sees the farm's live data", asked[0]["secret"] == "smoke" and "Guntur" in system and "(tomorrow)" in system and "Season:" in system)
+        ask("And the day after?")
+        check("it remembers the chat", [m["content"] for m in asked[1]["messages"][1:]] == ["Will it rain?", "Answer 1", "And the day after?"])
+        ask("Weather in Vijayawada?")
+        looked_up = asked[3]["messages"][-1]
+        check("it looks up other places", looked_up["role"] == "tool" and looked_up["content"].startswith("Place: Vijayawada"))
+        check("chat is saved", len(call("GET", "/assistant/messages", token=token)[1]) == 6)
+        check("new chat forgets", call("DELETE", "/assistant/messages", token=token)[0] == 200 and call("GET", "/assistant/messages", token=token)[1] == [])
         print("      alerts:", [a["title"] for a in call("GET", "/alerts", token=token)[1]])
 
     mark = len(log)

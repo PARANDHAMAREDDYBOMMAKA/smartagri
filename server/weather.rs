@@ -1,6 +1,6 @@
 pub mod model;
 mod open_meteo;
-mod work;
+pub mod work;
 
 use std::{sync::Arc, time::Duration};
 
@@ -56,9 +56,9 @@ impl WeatherService {
 }
 
 pub async fn get(State(state): State<AppState>, session: Session) -> Result<Json<Weather>> {
-    let (latitude, longitude) = state
+    let (_, latitude, longitude) = state
         .settings
-        .farm_location(session.user_id)
+        .farm(session.user_id)
         .await?
         .ok_or(bad("Set your farm's location to see its weather."))?;
     Ok(Json(state.weather.forecast(latitude, longitude).await?))
