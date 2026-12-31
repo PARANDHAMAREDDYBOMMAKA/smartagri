@@ -145,7 +145,7 @@ impl Field {
 
     fn cache_key(&self, name: &str) -> String {
         format!(
-            "{name}:v6:{:.1},{:.1}:{}:{}",
+            "{name}:v7:{:.1},{:.1}:{}:{}",
             self.latitude,
             self.longitude,
             self.soil_type.as_deref().unwrap_or("-"),
@@ -402,14 +402,24 @@ impl GuideService {
         }
         self.limit(user_id).await?;
         let question = format!("{crop} price in {}", field.place);
-        let pages = self.research.find("prices", &question).await;
-        let found = pages.into_iter().next().ok_or(unavailable(
-            "The market website could not be read. Try again later.",
+        let mut answer: Option<Price> = None;
+        for source in self.research.sources("prices").await? {
+            let Some(page) = self.research.follow(&source, &question).await else {
+                continue;
+            };
+            let price = self
+                .advisor
+                .price(crop, &field.place, &page.text, &page.source, &page.url)
+                .await?;
+            let found = price.found;
+            answer = Some(price);
+            if found {
+                break;
+            }
+        }
+        let price = answer.ok_or(unavailable(
+            "The market websites could not be read. Try again later.",
         ))?;
-        let price = self
-            .advisor
-            .price(crop, &field.place, &found.text, &found.source, &found.url)
-            .await?;
         self.cache
             .put(&key, &price, Duration::from_secs(3 * HOURS))
             .await;

@@ -9,6 +9,8 @@ type Env = {
 const WAKE_LIMIT_MS = 75_000;
 const RETRY_EVERY_MS = 3_000;
 
+const USED_UP = 'daily free allocation';
+
 const encoder = new TextEncoder();
 
 async function sameSecret(given: string | null, secret: string) {
@@ -29,7 +31,8 @@ async function askModel(request: Request, env: Env) {
     return Response.json(await env.AI.run(env.AI_MODEL, await request.json()));
   } catch (error) {
     console.error('model failed', error);
-    return Response.json({ error: 'The model did not answer.' }, { status: 503 });
+    const status = String(error).includes(USED_UP) ? 429 : 503;
+    return Response.json({ error: 'The model did not answer.' }, { status });
   }
 }
 

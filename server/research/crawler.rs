@@ -1,4 +1,8 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use texting_robots::Robot;
 use url::Url;
@@ -10,11 +14,13 @@ const NAME: &str = "SmartAgriBot";
 const AGENT: &str = "SmartAgriBot/1.0";
 const LARGEST_PAGE: usize = 3_000_000;
 const DAY: Duration = Duration::from_secs(86_400);
+const LONGEST_PAUSE: Duration = Duration::from_secs(10);
 const TWO_HOURS: Duration = Duration::from_secs(2 * 3600);
 
 pub struct Crawler {
     http: reqwest::Client,
     cache: Arc<Redis>,
+    next_reads: Mutex<HashMap<String, Instant>>,
 }
 
 impl Crawler {
@@ -32,7 +38,11 @@ impl Crawler {
             .redirect(same_site)
             .timeout(Duration::from_secs(12))
             .build()?;
-        Ok(Self { http, cache })
+        Ok(Self {
+            http,
+            cache,
+            next_reads: Mutex::default(),
+        })
     }
 
     async fn rules(&self, address: &Url) -> Option<String> {
@@ -55,7 +65,25 @@ impl Crawler {
         let Some(rules) = self.rules(address).await else {
             return false;
         };
-        Robot::new(NAME, rules.as_bytes()).is_ok_and(|robot| robot.allowed(address.as_str()))
+        let pause = match Robot::new(NAME, rules.as_bytes()) {
+            Ok(robot) if robot.allowed(address.as_str()) => robot.delay.unwrap_or(0.0),
+            _ => return false,
+        };
+        let pause = Duration::try_from_secs_f32(pause).unwrap_or(LONGEST_PAUSE);
+        self.wait_turn(address, pause.min(LONGEST_PAUSE)).await;
+        true
+    }
+
+    async fn wait_turn(&self, address: &Url, pause: Duration) {
+        let host = address.host_str().unwrap_or_default().to_owned();
+        let turn = {
+            let mut next_reads = self.next_reads.lock().unwrap();
+            let now = Instant::now();
+            let turn = next_reads.get(&host).copied().unwrap_or(now).max(now);
+            next_reads.insert(host, turn + pause);
+            turn
+        };
+        tokio::time::sleep_until(turn.into()).await;
     }
 
     async fn download(&self, address: &Url) -> reqwest::Result<String> {

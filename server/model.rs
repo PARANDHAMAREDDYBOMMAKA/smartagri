@@ -46,6 +46,12 @@ fn busy() -> AppError {
     unavailable("The assistant cannot answer right now. Try again in a minute.")
 }
 
+fn used_up() -> AppError {
+    unavailable(
+        "The AI has used its free limit for today. It works again tomorrow morning. Weather and your saved crop plan still work.",
+    )
+}
+
 pub struct ModelClient {
     config: Option<config::Edge>,
     http: reqwest::Client,
@@ -77,8 +83,9 @@ impl ModelClient {
     async fn send(&self, body: &Value, seconds: u64) -> Result<Message> {
         let config = self.config.as_ref().ok_or_else(busy)?;
         let reply = self.request(config, body, seconds).await.map_err(|e| {
+            let limited = e.status() == Some(reqwest::StatusCode::TOO_MANY_REQUESTS);
             tracing::warn!("model failed: {}", e.without_url());
-            busy()
+            if limited { used_up() } else { busy() }
         })?;
         reply
             .choices

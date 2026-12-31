@@ -20,6 +20,7 @@ Rules:
 
 const LONGEST_GAP_DAYS: i64 = 40;
 const FIRST_CARE_DAY: i64 = 30;
+const LARGEST_SHIFT_DAYS: i64 = 21;
 const SHORTEST_HOW: usize = 40;
 
 #[derive(Serialize, Deserialize)]
@@ -219,54 +220,104 @@ impl Season {
 }
 
 impl CropGuide {
-    fn tidy(mut self) -> Option<Self> {
+    fn start_at_sowing(&mut self) {
+        let sowing = self.steps.iter().find(|s| s.kind == "sow");
+        let shift = sowing.map_or(0, |s| s.start_day);
+        if shift.abs() <= LARGEST_SHIFT_DAYS {
+            for step in &mut self.steps {
+                step.start_day -= shift;
+                step.end_day -= shift;
+            }
+        }
+    }
+
+    fn longest_gap(&self) -> i64 {
+        let mut covered = self.steps.first().map_or(0, |s| s.end_day);
+        let mut longest = 0;
+        for step in &self.steps {
+            longest = longest.max(step.start_day - covered);
+            covered = covered.max(step.end_day);
+        }
+        longest
+    }
+
+    fn separate_steps(&mut self) {
+        for i in 1..self.steps.len() {
+            let (start, end) = (self.steps[i].start_day, self.steps[i].end_day);
+            let before = &mut self.steps[i - 1];
+            let ongoing = matches!(before.kind.as_str(), "check" | "care") && before.end_day >= end;
+            if !ongoing {
+                before.end_day = before.end_day.min((start - 1).max(before.start_day));
+            }
+        }
+    }
+
+    fn tidy(mut self) -> std::result::Result<Self, &'static str> {
         if !self.is_crop {
-            return Some(self);
+            return Ok(self);
+        }
+        self.name = capitalised(&self.name);
+        if !clean(&self.name) {
+            return Err("name must be the common English name of the crop");
         }
         for step in &mut self.steps {
             step.title = without_glosses(&step.title);
             step.how = without_glosses(&step.how);
+            step.end_day = step.end_day.max(step.start_day);
         }
-        self.name = capitalised(&self.name);
-        self.steps.retain(|s| clean(&s.title) && clean(&s.how));
-        let explained = self
+        if self
             .steps
             .iter()
-            .all(|s| s.how.chars().count() >= SHORTEST_HOW);
-        self.steps.sort_by_key(|s| s.start_day);
-        for i in 0..self.steps.len() {
-            let next = self.steps.get(i + 1).map(|s| s.start_day);
-            let step = &mut self.steps[i];
-            step.end_day = step.end_day.max(step.start_day);
-            if let Some(next) = next {
-                step.end_day = step.end_day.min((next - 1).max(step.start_day));
-            }
+            .any(|s| s.how.chars().count() < SHORTEST_HOW)
+        {
+            return Err(
+                "how was empty or too short in some steps; write two or three full sentences in every step",
+            );
         }
-        let first = self.steps.first()?;
-        let last = self.steps.last()?;
-        let no_long_gaps = self
+        self.steps.retain(|s| clean(&s.title) && clean(&s.how));
+        self.steps.sort_by_key(|s| s.start_day);
+        self.start_at_sowing();
+        let (Some(first), Some(last)) = (self.steps.first(), self.steps.last()) else {
+            return Err("there were no steps");
+        };
+        if first.kind != "plough" || !(-60..0).contains(&first.start_day) {
+            return Err("the first step must be kind plough, before day 0");
+        }
+        if !self
             .steps
-            .windows(2)
-            .all(|pair| pair[1].start_day - pair[0].end_day <= LONGEST_GAP_DAYS);
+            .iter()
+            .any(|s| s.kind == "sow" && s.start_day == 0)
+        {
+            return Err("one step of kind sow must start on day 0");
+        }
+        if last.kind != "harvest" {
+            return Err("the last step must be kind harvest");
+        }
+        if (last.start_day - self.days_to_harvest).abs() > 45 {
+            self.days_to_harvest = last.end_day;
+        }
+        if !(30..=400).contains(&self.days_to_harvest) {
+            return Err("days_to_harvest must be the normal number of days from sowing to harvest");
+        }
+        if !(5..=12).contains(&self.steps.len()) {
+            return Err(
+                "give 6 to 10 steps, in plain English, without amounts in kilograms or litres",
+            );
+        }
+        if self.longest_gap() > LONGEST_GAP_DAYS {
+            return Err(
+                "there was more than a month with nothing to do; add the steps that belong there",
+            );
+        }
         let early_care = self.steps.iter().any(|s| {
             matches!(s.kind.as_str(), "water" | "weed" | "care")
                 && (0..=FIRST_CARE_DAY).contains(&s.start_day)
         });
-        let sound = explained
-            && no_long_gaps
-            && early_care
-            && (5..=12).contains(&self.steps.len())
-            && first.kind == "plough"
-            && (-60..0).contains(&first.start_day)
-            && self
-                .steps
-                .iter()
-                .any(|s| s.kind == "sow" && s.start_day == 0)
-            && last.kind == "harvest"
-            && (30..=400).contains(&self.days_to_harvest)
-            && (last.start_day - self.days_to_harvest).abs() <= 45
-            && clean(&self.name);
-        sound.then_some(self)
+        if !early_care {
+            return Err("add the first watering or weeding within a month of sowing");
+        }
+        self.separate_steps();
+        Ok(self)
     }
 }
 
@@ -283,23 +334,33 @@ impl Advisor {
         Self { model }
     }
 
-    async fn reliable<T: Serialize + DeserializeOwned>(
+    async fn reliable<T: DeserializeOwned>(
         &self,
         request: &str,
         schema: &Value,
-        tidy: impl Fn(T) -> Option<T>,
+        tidy: impl Fn(T) -> std::result::Result<T, &'static str>,
     ) -> Result<T> {
+        let mut request = request.to_owned();
+        let mut problem = unusable();
         for effort in ["low", "medium"] {
-            let Ok(answer) = self.model.generate(RULES, request, schema, effort).await else {
-                continue;
+            let answer = match self.model.generate(RULES, &request, schema, effort).await {
+                Ok(answer) => answer,
+                Err(e) => {
+                    problem = e;
+                    continue;
+                }
             };
-            let shown = serde_json::to_string(&answer).unwrap_or_default();
-            if let Some(good) = tidy(answer) {
-                return Ok(good);
+            match tidy(answer) {
+                Ok(good) => return Ok(good),
+                Err(reason) => {
+                    tracing::warn!("model answer was refused: {reason}");
+                    request.push_str(&format!(
+                        "\n\nYour last answer was refused because {reason}. Correct that."
+                    ));
+                }
             }
-            tracing::warn!("model answer did not pass the checks: {shown}");
         }
-        Err(unusable())
+        Err(problem)
     }
 
     pub async fn season(&self, farm: &str, almanac: &str) -> Result<Season> {
@@ -322,8 +383,12 @@ impl Advisor {
         let request = format!(
             "{farm}\n\nFarm almanac for the karthi now, one numbered line for each crop, in Telugu:\n{numbered}\n\nMeaning of the work words: విత్తుట sow; నాట్లు transplant; దుక్కి plough; కలుపు తీయుట weed; అంతరకృషి loosen soil and weed between rows; సస్యరక్షణ check for and control pests; ఎరువులు manure or fertiliser; కోతలు harvest; ఏరుట pick; త్రవ్వుట dig up; సంకర hybrid; మాగాణి irrigated lowland; దాళ్వా or తాబీ second season, watered; తేనెమంచు పురుగు hopper insects; బూడిద తెగులు powdery mildew; ఆరుతడి watered now and then.\n\nGo through the almanac lines in order and return one item in works for each line about a crop, vegetable, fruit or stored grain. line is its number. crop_english is the English name of the crop at its start. instruction_english translates the whole line into one or two plain English sentences telling the farmer what to do. Leave out any part the line gives only for another region or state than the farm's. starts_crop is true when the rest of the line says to sow or plant one named crop in this karthi, even if it also mentions preparing land; it is false when the line only prepares land, and false for groups such as fruits or flowers. The almanac's timing is always right, so never judge the season: suits_farm is only about whether this soil and water source suit the crop; paddy and sugarcane need a canal or tank, so they do not suit rain or a borewell. why_english is one short sentence about soil and water. Add nothing that is not in the almanac. karthi_in_english is the karthi's name written in English letters by sound, as జొన్న is written Jonna. summary is one English sentence saying what most farmers do in this karthi, taken from the lines."
         );
-        self.reliable(&request, &schema, |season: Season| season.tidy(&lines))
-            .await
+        self.reliable(&request, &schema, |season: Season| {
+            season
+                .tidy(&lines)
+                .ok_or("the summary or the works were empty or not in plain English")
+        })
+        .await
     }
 
     pub async fn crop_guide(&self, farm: &str, crop: &str, pages: &str) -> Result<CropGuide> {
@@ -331,12 +396,12 @@ impl Advisor {
             "is_crop": yes_no(), "name": text(), "telugu_name": text(), "days_to_harvest": whole(),
             "steps": list(object(json!({
                 "start_day": whole(), "end_day": whole(),
-                "kind": { "type": "string", "enum": ["plough", "sow", "plant", "weed", "water", "care", "harvest"] },
+                "kind": { "type": "string", "enum": ["plough", "sow", "plant", "weed", "water", "care", "check", "harvest"] },
                 "title": text(), "how": text()
             }))),
         }));
         let request = format!(
-            "{farm}\n\nPages from an agricultural university about this crop:\n{pages}\n\nWrite the full growing guide for this crop on this farm: {crop:?}\nTake field preparation, duration, weeding, watering stages and harvest signs from the pages when they give them, and use well-known practice for this district for the rest. If that is not a crop farmers grow, set is_crop to false and leave steps empty. Otherwise: name is its common English name and telugu_name its Telugu name. Day 0 is the day seed is sown, in the nursery if the crop has one. Begin with kind plough, on negative days about two to three weeks before sowing, and say how many times to plough and how to tell the soil is ready. Exactly one step of kind sow starts on day 0. Give 6 to 10 steps in date order that do not overlap, each with a realistic range of days and no gap longer than a month, so the farmer always knows what comes next. Cover the first watering or rain check soon after sowing, early weeding, watering at flowering, looking for pests, and harvest. If seedlings are raised in a nursery, transplanting is kind plant. End with kind harvest at the normal duration; if the crop is picked many times, say to pick in rounds and keep the plants. title is 2 to 5 words. how must never be empty or a label: it is two or three full sentences that say exactly what to do and what to look for."
+            "{farm}\n\nPages from an agricultural university about this crop:\n{pages}\n\nWrite the full growing guide for this crop on this farm: {crop:?}\nTake field preparation, duration, weeding, watering stages and harvest signs from the pages when they give them, and use well-known practice for this district for the rest. If that is not a crop farmers grow, set is_crop to false and leave steps empty. Otherwise: name is its common English name and telugu_name its Telugu name. Day 0 is the day seed is sown, in the nursery if the crop has one. Begin with kind plough, on negative days about two to three weeks before sowing, and say how many times to plough and how to tell the soil is ready. Exactly one step of kind sow starts on day 0. Give 6 to 10 steps in date order that do not overlap, each with a realistic range of days and no gap longer than a month, so the farmer always knows what comes next. Cover the first watering or rain check soon after sowing, early weeding, watering at flowering, looking for pests (kind check), and harvest. If seedlings are raised in a nursery, transplanting is kind plant. End with kind harvest at the normal duration; if the crop is picked many times, say to pick in rounds and keep the plants. title is 2 to 5 words. how must never be empty or a label: it is two or three full sentences that say exactly what to do and what to look for."
         );
         self.reliable(&request, &schema, CropGuide::tidy).await
     }
@@ -454,23 +519,54 @@ mod tests {
     fn broken_guides_are_refused() {
         let mut no_harvest = good();
         no_harvest.remove(0);
-        assert!(guide(no_harvest).tidy().is_none());
-        let mut wrong_length = guide(good());
-        wrong_length.days_to_harvest = -2;
-        assert!(wrong_length.tidy().is_none());
+        assert!(guide(no_harvest).tidy().is_err());
+        let mut with_dose = good();
+        with_dose[3].how = "Apply 30 kg of urea evenly over the whole field.".into();
+        assert!(guide(with_dose).tidy().is_err());
         let mut label_only = good();
         label_only[3].how = "kind weed".into();
-        assert!(guide(label_only).tidy().is_none());
+        assert!(guide(label_only).tidy().is_err());
         let mut long_gap = good();
         long_gap[4] = step(35, 40, "water");
-        assert!(guide(long_gap).tidy().is_none());
+        assert!(guide(long_gap).tidy().is_err());
         let mut late_care = good();
         late_care.remove(3);
         late_care[2] = step(0, 20, "sow");
-        assert!(guide(late_care).tidy().is_none());
-        let mut with_dose = good();
-        with_dose[3].how = "Apply 30 kg of urea.".into();
-        assert!(guide(with_dose).tidy().is_none());
+        assert!(guide(late_care).tidy().is_err());
+    }
+
+    #[test]
+    fn small_slips_are_repaired() {
+        let mut no_length = guide(good());
+        no_length.days_to_harvest = 0;
+        assert_eq!(no_length.tidy().unwrap().days_to_harvest, 112);
+
+        let nursery_first = vec![
+            step(-21, -14, "plough"),
+            step(-14, 0, "sow"),
+            step(0, 30, "care"),
+            step(30, 45, "plant"),
+            step(45, 75, "weed"),
+            step(75, 90, "water"),
+            step(105, 120, "harvest"),
+        ];
+        let moved = guide(nursery_first).tidy().unwrap();
+        assert_eq!(
+            (moved.steps[0].start_day, moved.steps[1].start_day),
+            (-7, 0)
+        );
+
+        let watching_pests = vec![
+            step(-14, -7, "plough"),
+            step(0, 0, "sow"),
+            step(1, 7, "water"),
+            step(15, 30, "weed"),
+            step(30, 90, "check"),
+            step(45, 60, "water"),
+            step(120, 130, "harvest"),
+        ];
+        let kept = guide(watching_pests).tidy().unwrap();
+        assert_eq!((kept.steps[4].start_day, kept.steps[4].end_day), (30, 90));
     }
 
     #[test]
