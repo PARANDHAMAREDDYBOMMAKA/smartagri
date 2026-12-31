@@ -15,6 +15,7 @@ pub struct QStash {
 pub struct Email {
     pub api_key: String,
     pub from: String,
+    pub site: Option<String>,
 }
 
 pub struct Model {
@@ -58,7 +59,11 @@ impl Config {
             _ => None,
         };
         let email = match (var("BREVO_API_KEY"), var("EMAIL_FROM")) {
-            (Some(api_key), Some(from)) => Some(Email { api_key, from }),
+            (Some(api_key), Some(from)) => Some(Email {
+                api_key,
+                from,
+                site: web_origin.clone(),
+            }),
             _ => None,
         };
 

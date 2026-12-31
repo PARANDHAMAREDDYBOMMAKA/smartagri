@@ -8,7 +8,7 @@ use super::{
     store::{AlertStore, Message},
 };
 use crate::{
-    emails::Email,
+    emails::{Email, Notice},
     error::Result,
     notify::{EmailSender, WhatsAppSender},
     qstash::QStash,
@@ -59,7 +59,15 @@ impl Courier {
     async fn send(&self, m: &Message) -> Result<bool> {
         match (m.channel.as_str(), &m.whatsapp_phone, &m.whatsapp_key) {
             ("email", ..) if m.email_enabled => {
-                let email = Email::alert(&m.name, &m.title, &m.body);
+                let email = Email::notice(&Notice {
+                    name: &m.name,
+                    place: m.place.as_deref().and_then(|p| p.split(',').next()),
+                    kind: &m.kind,
+                    severity: &m.severity,
+                    date: m.for_date,
+                    title: &m.title,
+                    body: &m.body,
+                });
                 self.email.send(&m.email, &email).await?;
             }
             ("whatsapp", Some(phone), Some(key)) => {

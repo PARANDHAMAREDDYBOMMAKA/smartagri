@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -19,6 +20,10 @@ pub struct Message {
     pub channel: String,
     pub attempts: i32,
     pub name: String,
+    pub place: Option<String>,
+    pub kind: String,
+    pub severity: String,
+    pub for_date: NaiveDate,
     pub title: String,
     pub body: String,
     pub email: String,
@@ -96,10 +101,11 @@ impl AlertStore {
                     OR (status = 'sending' AND updated_at < now() - interval '10 minutes'))
                 RETURNING alert_id, channel, attempts
              )
-             SELECT d.channel, d.attempts, u.name, a.title, a.body, u.email, c.email_enabled,
+             SELECT d.channel, d.attempts, u.name, f.place, a.kind, a.severity,
+                    a.for_date, a.title, a.body, u.email, c.email_enabled,
                     c.whatsapp_phone, c.whatsapp_key
              FROM d JOIN alerts a ON a.id = d.alert_id JOIN users u ON u.id = a.user_id
-             JOIN channels c ON c.user_id = u.id",
+             JOIN channels c ON c.user_id = u.id LEFT JOIN farms f ON f.user_id = u.id",
         )
         .bind(delivery_id)
         .fetch_optional(&self.db)

@@ -22,7 +22,8 @@ impl EmailSender {
         let Some(config) = &self.config else {
             println!(
                 "\n--- Email to {to} ---\n{}\n\n{}\n---\n",
-                email.subject, email.text
+                email.subject,
+                email.text()
             );
             return Ok(());
         };
@@ -35,8 +36,8 @@ impl EmailSender {
                 "sender": { "name": "Smart Agri", "email": config.from },
                 "to": [{ "email": to }],
                 "subject": email.subject,
-                "textContent": email.text,
-                "htmlContent": email.html,
+                "textContent": email.text(),
+                "htmlContent": email.html(config.site.as_deref()),
             }))
             .send()
             .await?;
