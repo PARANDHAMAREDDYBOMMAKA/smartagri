@@ -16,21 +16,21 @@ use tower_http::{
 };
 
 use crate::{
-    AppState, alerts, assistant, auth, config::Config, error::AppError, locations, settings,
+    AppState, alerts, assistant, auth, config::Config, error::AppError, guide, locations, settings,
     weather,
 };
 
 const SECURITY_HEADERS: [(&str, &str); 6] = [
     ("x-content-type-options", "nosniff"),
     ("x-frame-options", "DENY"),
-    ("referrer-policy", "same-origin"),
+    ("referrer-policy", "strict-origin-when-cross-origin"),
     (
         "permissions-policy",
         "geolocation=(self), camera=(), microphone=()",
     ),
     (
         "content-security-policy",
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; \
          font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     ),
     ("strict-transport-security", "max-age=31536000"),
@@ -48,6 +48,24 @@ fn api() -> Router<AppState> {
         )
         .route("/locations/search", get(locations::search))
         .route("/locations/reverse", get(locations::reverse))
+        .route("/locations/nearby", get(locations::nearby))
+        .route("/today", get(guide::today))
+        .route("/guide/price", get(guide::price))
+        .route("/guide/season", get(guide::season))
+        .route("/guide/tasks", get(guide::tasks))
+        .route("/guide/soil", get(guide::soil))
+        .route("/guide/ground", put(guide::save_ground))
+        .route(
+            "/guide/crop",
+            put(guide::start_crop)
+                .patch(guide::move_sowing)
+                .delete(guide::stop_crop),
+        )
+        .route("/chats", get(assistant::chats))
+        .route(
+            "/chats/{id}",
+            put(assistant::reopen).delete(assistant::delete),
+        )
         .route("/weather", get(weather::get))
         .route("/alerts", get(alerts::list))
         .route("/alerts/check", post(alerts::check_now))
@@ -75,7 +93,13 @@ fn cors(config: &Config) -> CorsLayer {
     CorsLayer::new()
         .allow_origin(origins)
         .allow_credentials(true)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
         .allow_headers([header::CONTENT_TYPE])
 }
 
@@ -94,7 +118,7 @@ pub fn build(state: AppState) -> Router {
         .layer(RequestBodyLimitLayer::new(32 * 1024))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::GATEWAY_TIMEOUT,
-            Duration::from_secs(90),
+            Duration::from_secs(150),
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)

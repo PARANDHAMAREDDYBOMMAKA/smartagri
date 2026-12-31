@@ -12,8 +12,9 @@ struct Reply {
 #[serde(rename_all = "PascalCase")]
 pub struct PostOffice {
     pub name: String,
-    pub district: String,
     pub state: String,
+    #[serde(default)]
+    pub block: Option<String>,
 }
 
 pub struct IndiaPost {

@@ -56,12 +56,17 @@ function Screens() {
       }}
     >
       <Stack.Protected guard={signedIn} redirectTo="sign-in">
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        <Stack.Screen name="index" options={{ animation: 'fade' }} />
+        <Stack.Screen name="assistant" options={{ animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="chats" />
+        <Stack.Screen name="crop" />
+        <Stack.Screen name="settings" />
         <Stack.Screen name="farm" />
+        <Stack.Screen name="pin" />
         <Stack.Screen name="alerts-setup" />
         <Stack.Screen name="whatsapp" />
       </Stack.Protected>
-      <Stack.Protected guard={!signedIn} redirectTo="(tabs)">
+      <Stack.Protected guard={!signedIn} redirectTo="index">
         <Stack.Screen name="sign-in" options={{ animation: 'fade' }} />
         <Stack.Screen name="sign-up" />
         <Stack.Screen name="forgot-password" />

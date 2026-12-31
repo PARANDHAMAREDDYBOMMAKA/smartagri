@@ -7,6 +7,11 @@ use crate::error::{Result, unavailable};
 
 const INDIA: &str = "68.1,6.5,97.4,35.7";
 const MOST: usize = 6;
+const LAYERS: [(&str, &str); 3] = [
+    ("layer", "city"),
+    ("layer", "district"),
+    ("layer", "locality"),
+];
 
 #[derive(Deserialize)]
 struct Reply {
@@ -31,6 +36,7 @@ struct Properties {
     district: Option<String>,
     state: Option<String>,
     countrycode: Option<String>,
+    osm_key: Option<String>,
     osm_value: Option<String>,
 }
 
@@ -45,7 +51,7 @@ impl Feature {
 
     fn into_place(self) -> Option<Place> {
         let p = self.properties;
-        if p.countrycode.as_deref() != Some("IN") {
+        if p.countrycode.as_deref() != Some("IN") || p.osm_key.as_deref() != Some("place") {
             return None;
         }
         let (longitude, latitude) = self.geometry.coordinates;
@@ -66,18 +72,12 @@ impl Photon {
         Self { http }
     }
 
-    async fn request(&self, text: &str) -> reqwest::Result<Reply> {
+    async fn request(&self, path: &str, query: &[(&str, &str)]) -> reqwest::Result<Reply> {
         self.http
-            .get("https://photon.komoot.io/api/")
-            .query(&[
-                ("q", text),
-                ("bbox", INDIA),
-                ("limit", "12"),
-                ("lang", "en"),
-                ("layer", "city"),
-                ("layer", "district"),
-                ("layer", "locality"),
-            ])
+            .get(format!("https://photon.komoot.io/{path}"))
+            .query(query)
+            .query(&LAYERS)
+            .query(&[("lang", "en")])
             .timeout(Duration::from_secs(8))
             .send()
             .await?
@@ -86,13 +86,13 @@ impl Photon {
             .await
     }
 
-    pub async fn suggest(&self, text: &str) -> Result<Vec<Place>> {
+    async fn places(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<Place>> {
         let mut found = self
-            .request(text)
+            .request(path, query)
             .await
             .map_err(|e| {
-                tracing::warn!("place suggestions failed: {}", e.without_url());
-                unavailable("Place search is not answering. Try again in a minute.")
+                tracing::warn!("place service failed: {}", e.without_url());
+                unavailable("That place is not in our list. Try the nearest town, or use your current location.")
             })?
             .features;
         found.sort_by_key(Feature::rank);
@@ -103,5 +103,16 @@ impl Photon {
             }
         }
         Ok(places)
+    }
+
+    pub async fn suggest(&self, text: &str) -> Result<Vec<Place>> {
+        self.places("api/", &[("q", text), ("bbox", INDIA), ("limit", "15")])
+            .await
+    }
+
+    pub async fn near(&self, latitude: f64, longitude: f64) -> Result<Vec<Place>> {
+        let (lat, lon) = (latitude.to_string(), longitude.to_string());
+        self.places("reverse", &[("lat", &lat), ("lon", &lon), ("radius", "8")])
+            .await
     }
 }

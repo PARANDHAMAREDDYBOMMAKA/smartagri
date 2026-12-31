@@ -72,7 +72,7 @@ export const FarmPlan = memo(function FarmPlan({ days }: { days: Day[] }) {
   if (!day) return null;
   return (
     <View style={styles.section}>
-      <Text variant="heading">Your 5-day farm plan</Text>
+      <Text variant="heading">Next 5 days</Text>
       <View style={styles.tabs} role="tablist">
         {days.map((d, i) => (
           <DayTab key={d.date} day={d} index={i} picked={i === index} onPick={() => setPicked(i)} />
@@ -100,7 +100,7 @@ export const FarmPlan = memo(function FarmPlan({ days }: { days: Day[] }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  section: { paddingHorizontal: space.l, paddingTop: space.l, gap: 12 },
+  section: { gap: 12 },
   tabs: { flexDirection: 'row', gap: 6 },
   tab: {
     flex: 1,

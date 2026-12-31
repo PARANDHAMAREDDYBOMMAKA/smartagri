@@ -26,7 +26,7 @@ export function Thinking() {
   return (
     <Animated.View entering={FadeIn.delay(150)} style={[styles.bubble, styles.theirs, styles.row]}>
       <ActivityIndicator size="small" color={color.leaf} />
-      <Text variant="small">Checking your farm's data</Text>
+      <Text variant="small">Checking your farm and the web</Text>
     </Animated.View>
   );
 }
@@ -71,7 +71,7 @@ export function Composer({
     <View style={styles.composer}>
       <TextInput
         aria-label="Your question"
-        placeholder="Ask about weather or crops"
+        placeholder="Type your question"
         placeholderTextColor={color.muted}
         value={value}
         onChangeText={onChange}

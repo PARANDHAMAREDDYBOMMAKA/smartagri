@@ -1,12 +1,12 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { tokenStore } from './token-store';
 
 const isWeb = Platform.OS === 'web';
-const LIVE_URL = 'https://smart-agri.sunnyreddy2005sun.workers.dev';
-const TIMEOUT_MS = 95_000;
+const TIMEOUT_MS = 150_000;
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -28,7 +28,7 @@ export class ApiError extends Error {
 function serverUrl() {
   if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
   if (isWeb) return __DEV__ ? 'http://localhost:8080' : '';
-  return LIVE_URL;
+  return Constants.expoConfig?.extra?.serverUrl ?? '';
 }
 
 class ApiClient {
@@ -48,6 +48,10 @@ class ApiClient {
 
   put<T>(path: string, body: unknown) {
     return this.request<T>('PUT', path, body);
+  }
+
+  patch<T>(path: string, body: unknown) {
+    return this.request<T>('PATCH', path, body);
   }
 
   delete<T>(path: string, body?: unknown) {

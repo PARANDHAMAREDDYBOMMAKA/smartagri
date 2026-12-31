@@ -133,10 +133,10 @@ export function Button({
       aria-busy={busy}
       disabled={busy}
       onPressIn={() => {
-        scale.value = withSpring(0.98, { duration: 200 });
+        scale.set(withSpring(0.98, { duration: 200 }));
       }}
       onPressOut={() => {
-        scale.value = withSpring(1, { duration: 300 });
+        scale.set(withSpring(1, { duration: 300 }));
       }}
       onPress={() => {
         if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
@@ -205,6 +205,62 @@ export function Field({
         )}
       </View>
       {hint && <Text variant="small">{hint}</Text>}
+    </View>
+  );
+}
+
+export function Card({ title, children }: { title?: ReactNode; children: ReactNode }) {
+  return (
+    <View style={styles.card}>
+      {typeof title === 'string' ? <Text variant="heading">{title}</Text> : title}
+      {children}
+    </View>
+  );
+}
+
+export function Chips<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: string | null;
+  onChange: (value: T | null) => void;
+}) {
+  return (
+    <View style={styles.field} role="radiogroup" aria-label={label}>
+      <Text variant="small" style={styles.fieldLabel}>
+        {label}
+      </Text>
+      <View style={styles.chips}>
+        {options.map((option) => {
+          const picked = option.value === value;
+          return (
+            <Pressable
+              key={option.value}
+              role="radio"
+              aria-checked={picked}
+              onPress={() => onChange(picked ? null : option.value)}
+              style={[styles.chip, picked && styles.chipPicked]}
+            >
+              <Text style={picked && styles.chipPickedText}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export function Loading({ label }: { label: string }) {
+  return (
+    <View style={styles.loading}>
+      <ActivityIndicator size="small" color={color.leaf} />
+      <Text variant="small" style={styles.rowText}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -368,6 +424,19 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { outlineStyle: 'none' } as object }),
   },
   reveal: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  card: { gap: 14, padding: 18, borderRadius: 16, backgroundColor: color.surface },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.s },
+  chip: {
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  chipPicked: { backgroundColor: color.leafWash, borderColor: color.leaf },
+  chipPickedText: { fontFamily: font.semibold, color: color.leaf },
+  loading: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 },
   group: { gap: 12 },
   rows: { backgroundColor: color.surface, borderRadius: 14, overflow: 'hidden' },
   row: {

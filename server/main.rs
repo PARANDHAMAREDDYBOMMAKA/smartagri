@@ -4,10 +4,13 @@ mod auth;
 mod config;
 mod emails;
 mod error;
+mod guide;
 mod locations;
+mod model;
 mod notify;
 mod qstash;
 mod redis;
+mod research;
 mod router;
 mod settings;
 mod weather;
@@ -23,10 +26,13 @@ use alerts::AlertService;
 use assistant::AssistantService;
 use auth::{codes::CodeStore, session::SessionStore, users::UserStore};
 use config::Config;
+use guide::GuideService;
 use locations::PlaceService;
+use model::ModelClient;
 use notify::{EmailSender, WhatsAppSender};
 use qstash::QStash;
 use redis::Redis;
+use research::Research;
 use settings::store::SettingsStore;
 use weather::WeatherService;
 
@@ -41,6 +47,7 @@ pub struct App {
     pub weather: Arc<WeatherService>,
     pub alerts: Arc<AlertService>,
     pub assistant: AssistantService,
+    pub guide: Arc<GuideService>,
     pub email: Arc<EmailSender>,
     pub whatsapp: Arc<WhatsAppSender>,
 }
@@ -48,7 +55,7 @@ pub struct App {
 pub type AppState = Arc<App>;
 
 impl App {
-    fn new(mut config: Config, db: PgPool, http: reqwest::Client) -> Self {
+    fn new(mut config: Config, db: PgPool, http: reqwest::Client) -> reqwest::Result<Self> {
         let redis = Arc::new(Redis::new(config.redis.take(), http.clone()));
         let email = Arc::new(EmailSender::new(config.email.take(), http.clone()));
         let whatsapp = Arc::new(WhatsAppSender::new(http.clone()));
@@ -59,19 +66,31 @@ impl App {
                 http: http.clone(),
             })
         });
-        let places = Arc::new(PlaceService::new(http.clone(), redis.clone()));
-        Self {
+        let places = Arc::new(PlaceService::new(db.clone(), http.clone(), redis.clone()));
+        let model = Arc::new(ModelClient::new(config.model.take(), http.clone()));
+        let research = Arc::new(Research::new(db.clone(), redis.clone(), model.clone())?);
+        let guide = Arc::new(GuideService::new(
+            db.clone(),
+            http,
+            redis.clone(),
+            weather.clone(),
+            model.clone(),
+            research.clone(),
+        ));
+        Ok(Self {
             users: UserStore::new(db.clone()),
             codes: CodeStore::new(db.clone()),
             sessions: SessionStore::new(db.clone()),
             settings: SettingsStore::new(db.clone()),
             assistant: AssistantService::new(
                 db.clone(),
-                http,
-                config.model.take(),
+                model,
                 weather.clone(),
                 places.clone(),
+                guide.clone(),
+                research,
             ),
+            guide,
             places,
             alerts: Arc::new(AlertService::new(
                 db,
@@ -85,7 +104,7 @@ impl App {
             weather,
             email,
             whatsapp,
-        }
+        })
     }
 }
 
@@ -145,7 +164,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let db = connect(&config.database_url).await?;
     let port = config.port;
-    let state = Arc::new(App::new(config, db, http));
+    let state = Arc::new(App::new(config, db, http)?);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!("listening on http://localhost:{port}");
