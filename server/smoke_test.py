@@ -25,7 +25,22 @@ SELECT * FROM (VALUES
 """
 
 
+def fake_forecast():
+    days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800 + 86400 * d)) for d in range(5)]
+    hours = [f"{d}T{h:02}:00" for d in days for h in range(24)]
+    now = {"time": f"{days[0]}T09:00", "is_day": 1, "weather_code": 1, "temperature_2m": 27.5, "apparent_temperature": 28, "relative_humidity_2m": 60, "precipitation": 0, "wind_speed_10m": 8, "wind_gusts_10m": 15}
+    hourly = {"time": hours, **{k: [v] * len(hours) for k, v in {"temperature_2m": 26, "weather_code": 1, "is_day": 1, "precipitation_probability": 5, "wind_speed_10m": 8}.items()}}
+    daily = {"time": days, **{k: [v] * 5 for k, v in {"weather_code": 1, "temperature_2m_max": 30, "temperature_2m_min": 19, "precipitation_sum": 0, "precipitation_probability_max": 5, "wind_gusts_10m_max": 20}.items()}}
+    return {"current": now, "hourly": hourly, "daily": daily}
+
+
 class FakeModel(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        allowed = self.path.startswith("/weather?latitude=") and self.headers.get("x-edge-secret") == "smoke"
+        self.send_response(200 if allowed else 401)
+        self.end_headers()
+        self.wfile.write(json.dumps(fake_forecast() if allowed else {}).encode())
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         asked.append({"secret": self.headers.get("x-edge-secret"), **body})
@@ -49,6 +64,8 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
 model = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
 threading.Thread(target=model.serve_forever, daemon=True).start()
 env |= {"AI_URL": f"http://127.0.0.1:{model.server_port}/ai", "EDGE_SECRET": "smoke"}
+if "--live" not in sys.argv:
+    env |= {"WEATHER_URL": "http://127.0.0.1:9/", "WEATHER_RELAY_URL": f"http://127.0.0.1:{model.server_port}/weather"}
 server = subprocess.Popen(["target/debug/smart-agri-server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 log = []
 threading.Thread(target=lambda: [log.append(l) for l in server.stdout], daemon=True).start()
@@ -137,6 +154,11 @@ try:
     check("chats need sign-in and start empty", call("GET", "/chats")[0] == 401 and call("GET", "/chats", token=token)[1] == [])
     check("alerts start empty", call("GET", "/alerts", token=token)[1] == [])
     check("jobs need a QStash signature", call("POST", "/jobs/check", {})[0] == 401 and call("POST", "/jobs/deliver", {"id": first["id"]}, headers={"Upstash-Signature": "x"})[0] == 401)
+
+    if "--live" not in sys.argv:
+        s, w, _ = call("GET", "/weather", token=token)
+        check("weather still loads when direct calls are refused", s == 200 and w["now"]["temperature"] == 27.5 and len(w["days"]) == 5)
+        check("home page loads with it", call("GET", "/today", token=token)[0] == 200)
 
     if "--live" in sys.argv:
         s, w, _ = call("GET", "/weather", token=token)

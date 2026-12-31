@@ -47,18 +47,18 @@ fn busy() -> AppError {
 }
 
 pub struct ModelClient {
-    config: Option<config::Model>,
+    config: Option<config::Edge>,
     http: reqwest::Client,
 }
 
 impl ModelClient {
-    pub fn new(config: Option<config::Model>, http: reqwest::Client) -> Self {
+    pub fn new(config: Option<config::Edge>, http: reqwest::Client) -> Self {
         Self { config, http }
     }
 
     async fn request(
         &self,
-        config: &config::Model,
+        config: &config::Edge,
         body: &Value,
         seconds: u64,
     ) -> reqwest::Result<Reply> {

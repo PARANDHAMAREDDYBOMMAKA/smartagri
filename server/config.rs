@@ -18,9 +18,15 @@ pub struct Email {
     pub site: Option<String>,
 }
 
-pub struct Model {
+pub struct Edge {
     pub url: String,
     pub secret: String,
+}
+
+#[derive(Default)]
+pub struct Weather {
+    pub url: String,
+    pub relay: Option<Edge>,
 }
 
 pub struct Config {
@@ -33,7 +39,8 @@ pub struct Config {
     pub redis: Option<Redis>,
     pub qstash: Option<QStash>,
     pub email: Option<Email>,
-    pub model: Option<Model>,
+    pub model: Option<Edge>,
+    pub weather: Weather,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -92,11 +99,23 @@ impl Config {
         let model_url =
             var("AI_URL").or_else(|| web_origin.as_ref().map(|origin| format!("{origin}/ai")));
         let model = match (model_url, &edge_secret) {
-            (Some(url), Some(secret)) => Some(Model {
+            (Some(url), Some(secret)) => Some(Edge {
                 url,
                 secret: secret.clone(),
             }),
             _ => None,
+        };
+        let relay_url = var("WEATHER_RELAY_URL").or_else(|| {
+            web_origin
+                .as_ref()
+                .map(|origin| format!("{origin}/weather"))
+        });
+        let weather = Weather {
+            url: var("WEATHER_URL")
+                .unwrap_or_else(|| "https://api.open-meteo.com/v1/forecast".into()),
+            relay: relay_url
+                .zip(edge_secret.clone())
+                .map(|(url, secret)| Edge { url, secret }),
         };
         if production {
             let mut missing = vec![];
@@ -144,6 +163,7 @@ impl Config {
             qstash,
             email,
             model,
+            weather,
         })
     }
 }

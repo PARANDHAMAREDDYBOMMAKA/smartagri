@@ -1,14 +1,16 @@
 use std::time::Duration;
 
 use chrono::{NaiveDate, NaiveDateTime, Timelike};
+use reqwest::{Client, RequestBuilder};
 use serde::Deserialize;
 
 use super::{
     model::{Day, Hour, Now, Weather},
     work::{FieldHour, work_for},
 };
-use crate::error::Result;
+use crate::config;
 
+const LONGEST_WAIT: Duration = Duration::from_secs(12);
 const FORECAST_DAYS: &str = "5";
 const CURRENT: &str = "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,\
     precipitation,weather_code,wind_speed_10m,wind_gusts_10m";
@@ -158,19 +160,38 @@ impl From<Raw> for Weather {
     }
 }
 
+async fn read(request: RequestBuilder) -> std::result::Result<Weather, String> {
+    let reply = request
+        .timeout(LONGEST_WAIT)
+        .send()
+        .await
+        .map_err(|e| format!("{:?}", e.without_url()))?;
+    let status = reply.status();
+    if !status.is_success() {
+        let reason = reply.text().await.unwrap_or_default();
+        let reason: String = reason.chars().take(200).collect();
+        return Err(format!("{status}: {reason}"));
+    }
+    let raw: Raw = reply
+        .json()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    Ok(raw.into())
+}
+
 pub struct OpenMeteo {
-    http: reqwest::Client,
+    config: config::Weather,
+    http: Client,
 }
 
 impl OpenMeteo {
-    pub fn new(http: reqwest::Client) -> Self {
-        Self { http }
+    pub fn new(config: config::Weather, http: Client) -> Self {
+        Self { config, http }
     }
 
-    pub async fn forecast(&self, latitude: f64, longitude: f64) -> Result<Weather> {
-        let raw: Raw = self
-            .http
-            .get("https://api.open-meteo.com/v1/forecast")
+    fn request(&self, url: &str, latitude: f64, longitude: f64) -> RequestBuilder {
+        self.http
+            .get(url)
             .query(&[("latitude", latitude), ("longitude", longitude)])
             .query(&[
                 ("timezone", "auto"),
@@ -179,12 +200,23 @@ impl OpenMeteo {
                 ("hourly", HOURLY),
                 ("daily", DAILY),
             ])
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        Ok(raw.into())
+    }
+
+    pub async fn forecast(&self, latitude: f64, longitude: f64) -> Option<Weather> {
+        match read(self.request(&self.config.url, latitude, longitude)).await {
+            Ok(weather) => return Some(weather),
+            Err(reason) => tracing::warn!("open-meteo refused a direct call: {reason}"),
+        }
+        let relay = self.config.relay.as_ref()?;
+        let request = self
+            .request(&relay.url, latitude, longitude)
+            .header("x-edge-secret", &relay.secret);
+        match read(request).await {
+            Ok(weather) => Some(weather),
+            Err(reason) => {
+                tracing::error!("open-meteo refused the relay too: {reason}");
+                None
+            }
+        }
     }
 }

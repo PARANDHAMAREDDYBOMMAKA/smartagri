@@ -59,7 +59,11 @@ impl App {
         let redis = Arc::new(Redis::new(config.redis.take(), http.clone()));
         let email = Arc::new(EmailSender::new(config.email.take(), http.clone()));
         let whatsapp = Arc::new(WhatsAppSender::new(http.clone()));
-        let weather = Arc::new(WeatherService::new(http.clone(), redis.clone()));
+        let weather = Arc::new(WeatherService::new(
+            std::mem::take(&mut config.weather),
+            http.clone(),
+            redis.clone(),
+        ));
         let queue = config.qstash.take().map(|config| {
             Arc::new(QStash {
                 config,

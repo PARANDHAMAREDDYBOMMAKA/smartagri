@@ -2,6 +2,7 @@ type Env = {
   API_ORIGIN: string;
   EDGE_SECRET: string;
   AI_MODEL: string;
+  WEATHER_URL: string;
   AI: { run(model: string, input: unknown): Promise<unknown> };
 };
 
@@ -30,6 +31,19 @@ async function askModel(request: Request, env: Env) {
     console.error('model failed', error);
     return Response.json({ error: 'The model did not answer.' }, { status: 503 });
   }
+}
+
+async function askWeather(request: Request, env: Env) {
+  if (!(await sameSecret(request.headers.get('x-edge-secret'), env.EDGE_SECRET))) {
+    return Response.json({ error: 'Not allowed.' }, { status: 401 });
+  }
+  const url = new URL(env.WEATHER_URL);
+  url.search = new URL(request.url).search;
+  const reply = await fetch(url, { signal: AbortSignal.timeout(12_000) }).catch(() => null);
+  if (!reply?.ok) console.error('weather failed', reply?.status, await reply?.text());
+  return reply?.ok
+    ? new Response(reply.body, { headers: { 'content-type': 'application/json' } })
+    : Response.json({ error: 'No forecast.' }, { status: reply?.status ?? 504 });
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -69,8 +83,10 @@ async function forward(request: Request, env: Env) {
 
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
-    const isModelCall = new URL(request.url).pathname === '/ai' && request.method === 'POST';
-    return isModelCall ? askModel(request, env) : forward(request, env);
+    const { pathname } = new URL(request.url);
+    if (pathname === '/ai' && request.method === 'POST') return askModel(request, env);
+    if (pathname === '/weather' && request.method === 'GET') return askWeather(request, env);
+    return forward(request, env);
   },
 
   async scheduled(_event: unknown, env: Env): Promise<void> {

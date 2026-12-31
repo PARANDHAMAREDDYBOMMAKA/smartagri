@@ -25,7 +25,7 @@ use crate::{
     model::ModelClient,
     redis::Redis,
     research::Research,
-    weather::{WeatherService, model::Weather},
+    weather::{WeatherService, india_today, model::Weather},
 };
 use advisor::{Advisor, CropGuide, Price, Season, SoilAdvice, Step, Task};
 use almanac::Almanac;
@@ -39,10 +39,6 @@ const FURTHEST_SOWING_DAYS: i64 = 400;
 const LONGEST_READING: Duration = Duration::from_secs(40);
 const HOURS: u64 = 3600;
 const DAYS: u64 = 24 * HOURS;
-
-fn india_today() -> NaiveDate {
-    (Utc::now() + TimeDelta::minutes(330)).date_naive()
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
