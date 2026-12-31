@@ -5,6 +5,9 @@ type Env = {
   AI: { run(model: string, input: unknown): Promise<unknown> };
 };
 
+const WAKE_LIMIT_MS = 75_000;
+const RETRY_EVERY_MS = 3_000;
+
 const encoder = new TextEncoder();
 
 async function sameSecret(given: string | null, secret: string) {
@@ -29,24 +32,48 @@ async function askModel(request: Request, env: Env) {
   }
 }
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAsleep(response: Response) {
+  if (response.headers.has('x-render-origin-server')) return false;
+  const isPage = response.headers.get('content-type')?.includes('text/html') ?? false;
+  return response.status >= 500 || isPage;
+}
+
+async function callServer(send: () => Promise<Response>) {
+  const deadline = Date.now() + WAKE_LIMIT_MS;
+  while (Date.now() < deadline) {
+    const response = await send().catch(() => null);
+    if (response && !isAsleep(response)) return response;
+    await response?.body?.cancel();
+    await pause(RETRY_EVERY_MS);
+  }
+  return Response.json(
+    { error: 'The server is waking up. Try again in a minute.' },
+    { status: 503 },
+  );
+}
+
 async function forward(request: Request, env: Env) {
   const { pathname, search } = new URL(request.url);
-  const forwarded = new Request(new URL(pathname + search, env.API_ORIGIN), request);
-  forwarded.headers.set('x-client-ip', request.headers.get('cf-connecting-ip') ?? 'unknown');
-  forwarded.headers.set('x-edge-secret', env.EDGE_SECRET);
-  try {
-    return await fetch(forwarded);
-  } catch {
-    return Response.json(
-      { error: 'The server is not answering. Try again in a minute.' },
-      { status: 502 },
-    );
-  }
+  const headers = new Headers(request.headers);
+  headers.set('x-client-ip', request.headers.get('cf-connecting-ip') ?? 'unknown');
+  headers.set('x-edge-secret', env.EDGE_SECRET);
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  const body = hasBody ? await request.arrayBuffer() : undefined;
+  const url = new URL(pathname + search, env.API_ORIGIN);
+  return callServer(() =>
+    fetch(url, { method: request.method, headers, body, redirect: 'manual' }),
+  );
 }
 
 export default {
   fetch(request: Request, env: Env): Promise<Response> {
     const isModelCall = new URL(request.url).pathname === '/ai' && request.method === 'POST';
     return isModelCall ? askModel(request, env) : forward(request, env);
+  },
+
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await callServer(() => fetch(new URL('/api/health', env.API_ORIGIN)));
   },
 };

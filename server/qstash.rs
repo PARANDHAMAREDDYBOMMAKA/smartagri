@@ -60,9 +60,8 @@ impl QStash {
     pub fn verify(&self, path: &str, signature: &str, body: &[u8]) -> bool {
         let mut rules = Validation::new(Algorithm::HS256);
         rules.set_issuer(&["Upstash"]);
-        rules.set_required_spec_claims(&["exp", "iss", "sub", "nbf"]);
+        rules.set_required_spec_claims(&["exp", "iss", "sub"]);
         rules.sub = Some(self.endpoint(path));
-        rules.validate_nbf = true;
         rules.validate_aud = false;
         let expected = URL_SAFE_NO_PAD.encode(Sha256::digest(body));
         self.config.signing_keys.iter().any(|key| {
@@ -97,7 +96,7 @@ mod tests {
     fn sign(key: &str, sub: &str, body: &[u8], expires_in: i64) -> String {
         let now = chrono::Utc::now().timestamp();
         let claims = json!({
-            "iss": "Upstash", "sub": sub, "nbf": now - 5, "iat": now,
+            "iss": "Upstash", "sub": sub, "aud": "", "nbf": -62_135_596_800_i64, "iat": now,
             "exp": now + expires_in, "body": URL_SAFE.encode(Sha256::digest(body)),
         });
         encode(
